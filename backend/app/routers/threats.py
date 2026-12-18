@@ -70,7 +70,7 @@ def get_threats(
     query = db.query(Threat)
 
     # Role-based visibility
-    if current_user.role not in ("admin", "sub_admin"):
+    if current_user.role not in ("admin", "analyst"):
         query = query.filter(Threat.user_id == current_user.id)
     elif target_user_id:
         from uuid import UUID
@@ -152,7 +152,7 @@ def get_threat(
     threat = db.query(Threat).filter(Threat.id == tid).first()
     if not threat:
         raise HTTPException(status_code=404, detail="Threat not found.")
-    if current_user.role not in ("admin", "sub_admin") and threat.user_id != current_user.id:
+    if current_user.role not in ("admin", "analyst") and threat.user_id != current_user.id:
         raise HTTPException(status_code=403, detail="Access denied.")
 
     devices = {str(d.id): d.name for d in db.query(Device).all()}

@@ -42,3 +42,6 @@ cloudflared
 .idea/
 .DS_Store
 Thumbs.db
+
+# ── Local repair backups ──────────────────────────────
+backend/repair_backup/

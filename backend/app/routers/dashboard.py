@@ -28,7 +28,7 @@ def get_dashboard_stats(
     Standard users view metrics for their own assets.
     """
     uid = current_user.id
-    is_admin_scope = current_user.role in ("admin", "sub_admin")
+    is_admin_scope = current_user.role in ("admin", "analyst")
     
     now = datetime.utcnow()
     today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)

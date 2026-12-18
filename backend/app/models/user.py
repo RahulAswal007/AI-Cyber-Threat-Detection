@@ -45,7 +45,7 @@ class UserSettings(Base):
     theme = Column(String, default="dark")
     
     # Active Defense & Auto-blocking
-    auto_block_enabled = Column(Boolean, default=True)
+    auto_block_enabled = Column(Boolean, default=False)
     auto_block_severity = Column(String, default="CRITICAL")
     auto_block_threshold = Column(Integer, default=80)
 

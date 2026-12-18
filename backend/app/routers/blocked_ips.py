@@ -34,7 +34,7 @@ def get_blocked_ips(
 
     query = db.query(BlockedIp)
 
-    if current_user.role not in ("admin", "sub_admin"):
+    if current_user.role not in ("admin", "analyst"):
         query = query.filter(BlockedIp.user_id == current_user.id)
 
     if is_active is not None:

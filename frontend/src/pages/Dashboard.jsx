@@ -18,6 +18,26 @@ import LoadingSpinner from '../components/ui/LoadingSpinner';
 import SentinelMasterCard from '../components/ai/SentinelMasterCard';
 import AegisGuardianCard from '../components/ai/AegisGuardianCard';
 
+const formatTimestamp = (value, pattern = 'HH:mm:ss') => {
+  if (value === null || value === undefined || value === '') {
+    return '--';
+  }
+
+  let date;
+
+  if (typeof value === 'number') {
+    date = new Date(value < 1e12 ? value * 1000 : value);
+  } else {
+    date = new Date(value);
+  }
+
+  if (Number.isNaN(date.getTime())) {
+    return '--';
+  }
+
+  return format(date, pattern);
+};
+
 const SEVERITY_COLORS = {
   CRITICAL: '#ef4444',
   HIGH: '#f97316',
@@ -52,20 +72,23 @@ const USER_FRIENDLY_DESCRIPTIONS = {
 
 const StatCard = ({ title, value, icon: Icon, color = 'blue', subtitle }) => {
   const colorMap = {
-    blue:   'text-blue-400 bg-blue-500/10 border-blue-500/20',
-    red:    'text-red-400 bg-red-500/10 border-red-500/20',
-    green:  'text-green-400 bg-green-500/10 border-green-500/20',
+    blue: 'text-blue-400 bg-blue-500/10 border-blue-500/20',
+    red: 'text-red-400 bg-red-500/10 border-red-500/20',
+    green: 'text-green-400 bg-green-500/10 border-green-500/20',
     orange: 'text-orange-400 bg-orange-500/10 border-orange-500/20',
     purple: 'text-purple-400 bg-purple-500/10 border-purple-500/20',
-    cyan:   'text-cyan-400 bg-cyan-500/10 border-cyan-500/20',
-    emerald:'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
+    cyan: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/20',
+    emerald: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
   };
+
   return (
     <div className="bg-cyber-card border border-cyber-border rounded-xl p-5 hover:border-cyber-blue/30 transition-colors">
       <div className="flex items-start justify-between">
         <div>
           <p className="text-gray-400 text-sm font-medium mb-1">{title}</p>
-          <p className="text-2xl font-bold text-white">{typeof value === 'number' ? value.toLocaleString() : value}</p>
+          <p className="text-2xl font-bold text-white">
+            {typeof value === 'number' ? value.toLocaleString() : value}
+          </p>
           {subtitle && <p className="text-xs text-gray-500 mt-1">{subtitle}</p>}
         </div>
         <div className={`p-2.5 rounded-lg border ${colorMap[color] || colorMap.blue}`}>
@@ -79,6 +102,7 @@ const StatCard = ({ title, value, icon: Icon, color = 'blue', subtitle }) => {
 const Dashboard = () => {
   const { user } = useAuth();
   const { adminNotices, notifications } = useNotifications();
+
   const [stats, setStats] = useState(null);
   const [trendData, setTrendData] = useState([]);
   const [distData, setDistData] = useState([]);
@@ -89,7 +113,7 @@ const Dashboard = () => {
   const [error, setError] = useState(null);
 
   const isStandardUser = user?.role === 'user';
-  const isAdminOrSubAdmin = user?.role === 'admin' || user?.role === 'sub_admin';
+  const isAdminOrSubAdmin = user?.role === 'admin' || user?.role === 'analyst' || user?.role === 'sub_admin';
 
   const fetchDashboardData = useCallback(async () => {
     try {
@@ -103,17 +127,20 @@ const Dashboard = () => {
 
       setStats(statsRes.data);
 
-      const trend = (trendRes.data?.data || []).map(d => ({
-        time: format(new Date(d.timestamp), 'HH:mm'),
-        total: d.total,
-        critical: d.critical,
-        high: d.high,
-      }));
-      setTrendData(trend);
+      const trend = (trendRes.data?.data || [])
+        .filter(d => d && d.timestamp !== null && d.timestamp !== undefined && d.timestamp !== '')
+        .map(d => ({
+          time: formatTimestamp(d.timestamp, 'HH:mm'),
+          total: Number(d.total) || 0,
+          critical: Number(d.critical) || 0,
+          high: Number(d.high) || 0,
+        }))
+        .filter(d => d.time !== '--');
 
-      setDistData(distRes.data || []);
-      setSeverityData(sevRes.data || []);
-      setTopIPs((ipRes.data || []).slice(0, 5));
+      setTrendData(trend);
+      setDistData(Array.isArray(distRes.data) ? distRes.data : []);
+      setSeverityData(Array.isArray(sevRes.data) ? sevRes.data : []);
+      setTopIPs((Array.isArray(ipRes.data) ? ipRes.data : []).slice(0, 5));
       setLiveEvents((statsRes.data?.recent_threats || []).slice(0, 20));
       setError(null);
     } catch (err) {
@@ -126,20 +153,23 @@ const Dashboard = () => {
 
   useEffect(() => {
     fetchDashboardData();
+
     const interval = setInterval(fetchDashboardData, 30000);
+
     return () => clearInterval(interval);
   }, [fetchDashboardData]);
 
-  // Synchronize incoming live events from global notifications context
   useEffect(() => {
     if (notifications && notifications.length > 0) {
       const incomingThreats = notifications
         .filter(n => (n.type === 'threat' || n.type === 'dual_ai_alert') && (n.data || n.threat_type))
         .map(n => n.data || n);
+
       if (incomingThreats.length > 0) {
         setLiveEvents(prev => {
           const existingIds = new Set(prev.map(p => p.id));
           const fresh = incomingThreats.filter(t => t.id && !existingIds.has(t.id));
+
           return [...fresh, ...prev].slice(0, 20);
         });
       }
@@ -164,7 +194,10 @@ const Dashboard = () => {
           <AlertCircle className="w-12 h-12 text-red-400 mx-auto mb-4" />
           <p className="text-red-400 font-medium">{error}</p>
           <button
-            onClick={() => { setLoading(true); fetchDashboardData(); }}
+            onClick={() => {
+              setLoading(true);
+              fetchDashboardData();
+            }}
             className="mt-4 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-500 text-sm"
           >
             Retry
@@ -180,7 +213,6 @@ const Dashboard = () => {
 
   return (
     <div className="space-y-6 pb-12">
-      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-white flex items-center gap-2">
@@ -193,6 +225,7 @@ const Dashboard = () => {
               'Security Operations Center (SOC) Live Dashboard'
             )}
           </h1>
+
           <p className="text-gray-400 text-sm mt-0.5">
             {isStandardUser
               ? 'Real-time protection against unauthorized data modification, data theft, and data wiping.'
@@ -211,7 +244,6 @@ const Dashboard = () => {
         </div>
       </div>
 
-      {/* Official Admin & Sub-Admin Security Directives Card (Admins & Sub-Admins only) */}
       {isAdminOrSubAdmin && adminNotices && adminNotices.length > 0 && (
         <div className="space-y-3">
           {adminNotices.slice(0, 2).map((notice, idx) => (
@@ -224,6 +256,7 @@ const Dashboard = () => {
                   <div className="p-3 bg-blue-500/20 rounded-xl border border-cyber-blue/40 text-cyber-blue shrink-0">
                     <Megaphone className="w-6 h-6 animate-pulse" />
                   </div>
+
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 font-mono">
@@ -233,9 +266,11 @@ const Dashboard = () => {
                         From: {notice.sender_name || 'SOC Authority'} ({notice.sender_role || 'Admin'})
                       </span>
                     </div>
+
                     <h3 className="text-base font-bold text-white tracking-wide">
                       {notice.title}
                     </h3>
+
                     <p className="text-xs text-gray-300 leading-relaxed max-w-3xl">
                       {notice.message}
                     </p>
@@ -245,6 +280,7 @@ const Dashboard = () => {
                 <div className="flex sm:flex-col items-end gap-1.5 shrink-0 bg-cyber-surface/80 p-3 rounded-xl border border-cyber-border font-mono text-[11px]">
                   <span className="text-gray-400">Target Proxy IP:</span>
                   <span className="font-bold text-cyber-blue">{notice.proxy_ip || '10.201.64.21'}</span>
+
                   {notice.attacker_ip && (
                     <>
                       <span className="text-gray-400 mt-1">Attacker Host:</span>
@@ -258,14 +294,12 @@ const Dashboard = () => {
         </div>
       )}
 
-      {/* Dual AI Section: Admin Sentinel Master AI vs User Aegis Guardian AI */}
       {isAdminOrSubAdmin ? (
         <SentinelMasterCard />
       ) : (
         <AegisGuardianCard />
       )}
 
-      {/* Stat Cards Row */}
       {isStandardUser ? (
         <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
           <StatCard title="Attacks Blocked" value={stats?.total_threats ?? 0} icon={ShieldAlert} color="red" subtitle="All Threats Defended" />
@@ -286,9 +320,7 @@ const Dashboard = () => {
         </div>
       )}
 
-      {/* Live Feed + Trend Chart */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Live Events Feed */}
         <div className="bg-cyber-card border border-cyber-border rounded-xl p-5 flex flex-col h-96 shadow-lg">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-sm font-bold uppercase tracking-wider text-white flex items-center gap-2">
@@ -306,20 +338,21 @@ const Dashboard = () => {
               </div>
             ) : (
               liveEvents.map((evt, i) => {
-                const threatName = isStandardUser 
+                const threatName = isStandardUser
                   ? (USER_FRIENDLY_NAMES[evt.threat_type] || evt.threat_type)
                   : evt.threat_type;
 
                 const threatDesc = isStandardUser
-                  ? (USER_FRIENDLY_DESCRIPTIONS[evt.threat_type] || `Blocked threat from ${evt.source_ip}`)
+                  ? (USER_FRIENDLY_DESCRIPTIONS[evt.threat_type] || `Blocked threat from ${evt.source_ip || 'unknown host'}`)
                   : evt.source_ip;
 
                 return (
-                  <div key={`${evt.id}-${i}`} className="bg-cyber-surface p-3 rounded-xl border border-cyber-border text-sm hover:border-cyber-blue/40 transition-colors">
+                  <div key={`${evt.id || i}-${i}`} className="bg-cyber-surface p-3 rounded-xl border border-cyber-border text-sm hover:border-cyber-blue/40 transition-colors">
                     <div className="flex justify-between items-center mb-1">
                       <span className="text-gray-400 text-[11px] font-mono">
-                        {evt.created_at ? format(new Date(evt.created_at), 'HH:mm:ss') : '--:--:--'}
+                        {formatTimestamp(evt.created_at)}
                       </span>
+
                       {isStandardUser ? (
                         <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[10px] font-bold font-mono">
                           BLOCKED
@@ -328,8 +361,9 @@ const Dashboard = () => {
                         <SeverityBadge severity={evt.severity} />
                       )}
                     </div>
-                    <div className="text-white text-xs font-bold">{threatName}</div>
-                    <div className="text-gray-400 text-[11px] mt-0.5 truncate">{threatDesc}</div>
+
+                    <div className="text-white text-xs font-bold">{threatName || 'Unknown Threat'}</div>
+                    <div className="text-gray-400 text-[11px] mt-0.5 truncate">{threatDesc || 'No additional details'}</div>
                   </div>
                 );
               })
@@ -337,12 +371,12 @@ const Dashboard = () => {
           </div>
         </div>
 
-        {/* Threat Trend Chart */}
         <div className="lg:col-span-2 bg-cyber-card border border-cyber-border rounded-xl p-5 h-96 shadow-lg">
           <h2 className="text-sm font-bold uppercase tracking-wider text-white mb-4 flex items-center gap-2">
             <TrendingUp className="w-4 h-4 text-cyber-blue" />
             {isStandardUser ? 'Intrusion Defenses (Last 24 Hours)' : 'Threat Trends (Last 24h)'}
           </h2>
+
           {trendData.length === 0 ? (
             <div className="flex items-center justify-center h-64 text-gray-500">
               <p className="text-sm">No trend data available yet</p>
@@ -368,13 +402,12 @@ const Dashboard = () => {
         </div>
       </div>
 
-      {/* Distribution Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Threat Type Distribution */}
         <div className="bg-cyber-card border border-cyber-border rounded-xl p-5 shadow-lg">
           <h2 className="text-sm font-bold uppercase tracking-wider text-white mb-4">
             {isStandardUser ? 'Hacker Attack Vector Categories' : 'Threat Distribution'}
           </h2>
+
           {distData.length === 0 ? (
             <div className="flex items-center justify-center h-48 text-gray-500">
               <p className="text-sm">No threats detected yet</p>
@@ -405,11 +438,11 @@ const Dashboard = () => {
           )}
         </div>
 
-        {/* Severity Distribution */}
         <div className="bg-cyber-card border border-cyber-border rounded-xl p-5 shadow-lg">
           <h2 className="text-sm font-bold uppercase tracking-wider text-white mb-4">
             {isStandardUser ? 'Attack Risk Mitigation Breakdown' : 'Severity Distribution'}
           </h2>
+
           {severityData.length === 0 ? (
             <div className="flex items-center justify-center h-48 text-gray-500">
               <p className="text-sm">No severity data yet</p>
@@ -434,14 +467,13 @@ const Dashboard = () => {
         </div>
       </div>
 
-      {/* Top Attacking IPs + Recent Threats Table */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Top Attacking IPs */}
         <div className="bg-cyber-card border border-cyber-border rounded-xl p-5 shadow-lg">
           <h2 className="text-sm font-bold uppercase tracking-wider text-white mb-4 flex items-center gap-2">
             <Target className="w-4 h-4 text-red-400" />
             Top Attacker Source Hosts
           </h2>
+
           {topIPs.length === 0 ? (
             <p className="text-gray-500 text-sm text-center py-8">No attacking IPs detected yet</p>
           ) : (
@@ -449,15 +481,19 @@ const Dashboard = () => {
               {topIPs.map((ip, i) => (
                 <div key={i} className="flex items-center gap-3">
                   <span className="text-gray-600 text-xs w-4 font-mono">{i + 1}</span>
+
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between mb-1">
-                      <span className="font-mono text-sm text-white truncate">{ip.ip}</span>
+                      <span className="font-mono text-sm text-white truncate">{ip.ip || 'Unknown IP'}</span>
                       <span className="text-gray-400 text-xs ml-2">{ip.count} attempts blocked</span>
                     </div>
+
                     <div className="h-1.5 bg-cyber-dark rounded-full overflow-hidden">
                       <div
                         className="h-full bg-gradient-to-r from-red-500 to-orange-500 rounded-full transition-all"
-                        style={{ width: `${(ip.count / (topIPs[0]?.count || 1)) * 100}%` }}
+                        style={{
+                          width: `${Math.min(100, (Number(ip.count || 0) / Math.max(Number(topIPs[0]?.count || 1), 1)) * 100)}%`
+                        }}
                       />
                     </div>
                   </div>
@@ -467,11 +503,11 @@ const Dashboard = () => {
           )}
         </div>
 
-        {/* Recent Defended Attacks Table */}
         <div className="bg-cyber-card border border-cyber-border rounded-xl p-5 shadow-lg">
           <h2 className="text-sm font-bold uppercase tracking-wider text-white mb-4">
             {isStandardUser ? 'Recent Defended Hacker Attacks' : 'Recent Threats'}
           </h2>
+
           {liveEvents.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-48 text-gray-500">
               <CheckCircle className="w-8 h-8 mb-2 text-green-500/30" />
@@ -488,15 +524,20 @@ const Dashboard = () => {
                     <th className="text-left pb-2 font-medium">Attacker Origin</th>
                   </tr>
                 </thead>
+
                 <tbody className="divide-y divide-cyber-border">
                   {liveEvents.slice(0, 8).map((t, i) => (
-                    <tr key={`${t.id}-${i}`} className="hover:bg-cyber-surface/50 transition-colors">
+                    <tr key={`${t.id || i}-${i}`} className="hover:bg-cyber-surface/50 transition-colors">
                       <td className="py-2.5 font-mono text-xs text-gray-400">
-                        {t.created_at ? format(new Date(t.created_at), 'HH:mm:ss') : '--:--'}
+                        {formatTimestamp(t.created_at)}
                       </td>
+
                       <td className="py-2.5 text-xs text-white font-medium">
-                        {isStandardUser ? (USER_FRIENDLY_NAMES[t.threat_type] || t.threat_type) : t.threat_type}
+                        {isStandardUser
+                          ? (USER_FRIENDLY_NAMES[t.threat_type] || t.threat_type)
+                          : t.threat_type}
                       </td>
+
                       <td className="py-2.5">
                         {isStandardUser ? (
                           <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[10px] font-bold font-mono">
@@ -506,7 +547,10 @@ const Dashboard = () => {
                           <SeverityBadge severity={t.severity} />
                         )}
                       </td>
-                      <td className="py-2.5 font-mono text-xs text-gray-400 truncate max-w-28">{t.source_ip}</td>
+
+                      <td className="py-2.5 font-mono text-xs text-gray-400 truncate max-w-28">
+                        {t.source_ip || 'Unknown'}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

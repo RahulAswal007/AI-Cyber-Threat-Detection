@@ -164,7 +164,7 @@ class SimulationService:
                     prediction = self.predictor.predict(event_data)
                 
                 # Fetch admins & sub-admins to notify them in real-time with user profiles
-                admins_and_subadmins = [u for u in users if u.role in ("admin", "sub_admin")]
+                admins_and_subadmins = [u for u in users if u.role in ("admin", "analyst")]
 
                 for user in users:
                     net_event = NetworkEvent(

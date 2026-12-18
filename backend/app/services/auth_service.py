@@ -1,3 +1,4 @@
+
 import secrets
 import string
 from datetime import datetime, timedelta
@@ -8,7 +9,7 @@ from app.models.otp import OtpCode
 from app.security.password import hash_otp, verify_otp
 
 
-OTP_EXPIRY_MINUTES = 3000
+OTP_EXPIRY_MINUTES = 10
 OTP_MAX_ATTEMPTS = 5
 OTP_RESEND_COOLDOWN_SECONDS = 60
 
@@ -29,8 +30,17 @@ def create_otp(db: Session, email: str, purpose: str):
     can send it. Only the hash is stored in the database.
     """
 
-    # Normalize email
     email = email.strip().lower()
+
+    # Invalidate previous OTPs for the same email and purpose.
+    db.query(OtpCode).filter(
+        OtpCode.email == email,
+        OtpCode.purpose == purpose,
+        OtpCode.is_used == False,
+    ).update(
+        {"is_used": True},
+        synchronize_session=False,
+    )
 
     otp_plain = generate_otp()
     hashed = hash_otp(otp_plain)
@@ -60,12 +70,18 @@ def verify_otp_code(
     email: str,
     otp_plain: str,
     purpose: str,
+    consume: bool = True,
 ):
     """
-    Verify OTP.
+    Verify an OTP.
 
-    IMPORTANT:
-    A valid OTP is consumed here exactly once.
+    consume=False:
+        Verify the OTP without consuming it.
+        Used by the frontend verification step.
+
+    consume=True:
+        Verify and consume the OTP.
+        Used during final registration or password reset.
     """
 
     email = email.strip().lower()
@@ -87,15 +103,23 @@ def verify_otp_code(
 
     # Expiration check
     if datetime.utcnow() > otp_record.expires_at:
+        otp_record.is_used = True
+        db.commit()
         return False, "OTP expired. Please request a new OTP."
 
     # Attempt limit
     if otp_record.attempts >= OTP_MAX_ATTEMPTS:
+        otp_record.is_used = True
+        db.commit()
         return False, "Too many incorrect attempts. Please request a new OTP."
 
     # Verify OTP
     if not verify_otp(otp_plain, otp_record.hashed_otp):
         otp_record.attempts += 1
+
+        if otp_record.attempts >= OTP_MAX_ATTEMPTS:
+            otp_record.is_used = True
+
         db.commit()
 
         remaining = OTP_MAX_ATTEMPTS - otp_record.attempts
@@ -105,9 +129,10 @@ def verify_otp_code(
 
         return False, f"Invalid OTP. {remaining} attempts remaining."
 
-    # Correct OTP
-    
-    db.commit()
+    # Consume OTP only when requested.
+    if consume:
+        otp_record.is_used = True
+        db.commit()
 
     return True, "Success."
 
